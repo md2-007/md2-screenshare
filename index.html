@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MD2 Screen Share</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;color:#fff;font-family:Arial;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:20px}
+h1{font-size:22px;margin-bottom:25px;text-align:center}
+.card{background:#111;border:1px solid #333;border-radius:16px;padding:20px;width:100%;max-width:400px;margin-bottom:16px;text-align:center}
+.my-id{font-size:26px;font-weight:bold;color:#fff;margin-top:8px;word-break:break-all}
+input{width:100%;padding:14px;border-radius:12px;border:1px solid #444;background:#222;color:#fff;font-size:16px;margin-bottom:12px;text-align:center}
+button{width:100%;padding:16px;border-radius:12px;border:none;font-size:17px;font-weight:bold;cursor:pointer;margin-bottom:10px}
+#connectBtn{background:#fff;color:#000}
+#shareBtn{background:#22c55e;color:#fff;display:none}
+#stopBtn{background:#ef4444;color:#fff;display:none}
+#status{color:#888;font-size:14px;margin-top:8px}
+video{width:100%;border-radius:12px;margin-top:16px;display:none;border:1px solid #333}
+</style>
+</head>
+<body>
+<h1>📱 MD2 Screen Share</h1>
+<div class="card">
+<p style="color:#888;font-size:13px">معرّفك الخاص — شاركه مع الهاتف الثاني</p>
+<div class="my-id" id="myId">جاري التحميل...</div>
+</div>
+<div class="card">
+<input id="targetId" placeholder="أدخل ID الهاتف الثاني"/>
+<button id="connectBtn" onclick="connect()">اتصال 🔗</button>
+<button id="shareBtn" onclick="startShare()">بدء مشاركة الشاشة 📱</button>
+<button id="stopBtn" onclick="stopShare()">إيقاف المشاركة ⏹</button>
+<div id="status">في انتظار الاتصال...</div>
+</div>
+<video id="remoteVideo" autoplay playsinline></video>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket=io();
+let myId='',peerConnection=null,localStream=null,targetId='';
+const config={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+socket.on('connect',()=>{myId=socket.id;document.getElementById('myId').textContent=myId});
+socket.on('offer',async(data)=>{
+targetId=data.sender;
+await createPeer();
+await peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer));
+const answer=await peerConnection.createAnswer();
+await peerConnection.setLocalDescription(answer);
+socket.emit('answer',{target:targetId,answer});
+setStatus('متصل ✅');showShareButtons();
+});
+socket.on('answer',async(data)=>{
+await peerConnection.setRemoteDescription(new RTCSessionDescription(data.answer));
+setStatus('متصل ✅');showShareButtons();
+});
+socket.on('ice-candidate',async(data)=>{
+try{await peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate))}catch(e){}
+});
+socket.on('user-disconnected',()=>{setStatus('انقطع الاتصال ❌');document.getElementById('shareBtn').style.display='none';document.getElementById('stopBtn').style.display='none'});
+async function connect(){
+const t=document.getElementById('targetId').value.trim();
+if(!t)return alert('أدخل ID الهاتف الثاني');
+targetId=t;await createPeer();
+const offer=await peerConnection.createOffer();
+await peerConnection.setLocalDescription(offer);
+socket.emit('offer',{target:t,offer});
+setStatus('جاري الاتصال...');
+}
+async function createPeer(){
+peerConnection=new RTCPeerConnection(config);
+peerConnection.onicecandidate=(e)=>{if(e.candidate)socket.emit('ice-candidate',{target:targetId,candidate:e.candidate})};
+peerConnection.ontrack=(e)=>{const v=document.getElementById('remoteVideo');v.srcObject=e.streams[0];v.style.display='block'};
+}
+async function startShare(){
+localStream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+localStream.getTracks().forEach(t=>peerConnection.addTrack(t,localStream));
+document.getElementById('shareBtn').style.display='none';
+document.getElementById('stopBtn').style.display='block';
+setStatus('جاري المشاركة 🟢');
+}
+function stopShare(){
+localStream?.getTracks().forEach(t=>t.stop());
+document.getElementById('stopBtn').style.display='none';
+document.getElementById('shareBtn').style.display='block';
+setStatus('توقفت المشاركة ⏹');
+}
+function showShareButtons(){document.getElementById('connectBtn').style.display='none';document.getElementById('shareBtn').style.display='block'}
+function setStatus(m){document.getElementById('status').textContent=m}
+</script>
+</body>
+</html>
